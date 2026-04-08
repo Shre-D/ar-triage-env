@@ -24,8 +24,12 @@ def grade_episode(
         "score": cls_score,
     }
 
+    # fix only rewarded when classification is also correct, lucky fixes dont count
     fix_score = 0.0
-    if fix_committed == task["correct_fix"]:
+    if (
+        fix_committed == task["correct_fix"]
+        and classification_committed == task["correct_classification"]
+    ):
         fix_score = 0.30
     rubric["fix"] = {
         "got": fix_committed,
@@ -38,13 +42,17 @@ def grade_episode(
         for e in tool_log
         if e["tool"] == "run_diagnostic"
     ]
+    diagnostics_called = [p for p in diagnostics_called if p is not None]
+
     redundant = len(diagnostics_called) - len(set(diagnostics_called))
     efficiency_score = 0.0
-    if step_count <= max_steps and redundant == 0 and step_count > 0:
+    if redundant == 0 and step_count > 0:
         min_req = task.get("min_diagnostics_required", 1)
-        if len(set(diagnostics_called)) <= min_req + 2:
+        unique_diags = len(set(diagnostics_called))
+        step_budget = min_req + 4
+        if unique_diags <= min_req + 1 and step_count <= step_budget:
             efficiency_score = 0.10
-        else:
+        elif unique_diags <= min_req + 2:
             efficiency_score = 0.05
     rubric["efficiency"] = {
         "steps": step_count,
@@ -53,13 +61,13 @@ def grade_episode(
         "score": efficiency_score,
     }
 
+    # proportional credit based on fraction of relevant probes used.
     relevant = set(task.get("relevant_probes", []))
     used = set(diagnostics_called)
     evidence_score = 0.0
-    if relevant and relevant.issubset(used):
-        evidence_score = 0.10
-    elif relevant and (relevant & used):
-        evidence_score = 0.05
+    if relevant:
+        overlap = len(relevant & used)
+        evidence_score = round((overlap / len(relevant)) * 0.10, 4)
     rubric["evidence"] = {
         "required_probes": sorted(relevant),
         "used_probes": sorted(used),
