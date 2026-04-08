@@ -1,0 +1,12 @@
+.env
+.git
+.gitignore
+.hackathon
+.venv
+.pytest_cache
+.benchmarks
+__pycache__
+**/__pycache__
+*.pyc
+tests
+benchmark_results

@@ -1,0 +1,18 @@
+# environment
+.env
+.hackathon/
+.venc
+
+# benchmarking and python
+.pytest_cache/
+.benchmarks/
+__pycache__/
+server/__pycache__/
+tests/__pycache__/
+benchmark_results/
+*.pyc
+
+# AI tools
+.claude
+.codex
+.gemini

@@ -1,0 +1,77 @@
+name: ar-triage-env
+version: 1.0.0
+description: >
+  AR Glasses Support Triage. This environment simulates first line customer
+  support for an AR glasses product. The agent reviews a ticket, gathers
+  device telemetry through structured tool calls, and commits to a diagnosis
+  and a next action. The task set includes eleven deterministic cases across
+  easy, medium, and hard difficulty levels.
+
+author: "AR Glasses Support Triage Team"
+license: MIT
+tags:
+  - openenv
+  - llm-agents
+  - support-triage
+  - reality-labs
+  - tool-use
+
+api:
+  transport: http
+  host: 0.0.0.0
+  port: 8000
+  endpoints:
+    reset: POST /reset
+    step:  POST /step
+    state: GET  /state
+
+action_space:
+  type: structured
+  schema: server.models.TriageAction
+
+observation_space:
+  type: structured
+  schema: server.models.TriageObservation
+
+reward:
+  type: dense
+  range: [-2.0, 1.0]
+  terminal_score_range: [0.0, 1.0]
+
+tasks:
+  - id: easy_charging_fault
+    difficulty: easy
+    description: Clear hardware fault where one diagnostic probe is enough.
+  - id: easy_bluetooth_failure
+    difficulty: easy
+    description: Straightforward Bluetooth stack failure with unambiguous pairing telemetry.
+  - id: easy_false_alarm
+    difficulty: easy
+    description: Normal first-day battery behavior that should resolve with reassurance, not replacement.
+  - id: medium_flicker_diagnosis
+    difficulty: medium
+    description: Ambiguous symptoms requiring multiple probes to disambiguate.
+  - id: medium_firmware_regression
+    difficulty: medium
+    description: Firmware watchdog regressions causing periodic black-screen freezes after an update.
+  - id: medium_display_degradation
+    difficulty: medium
+    description: Gradual dead-pixel growth indicating real panel degradation and hardware replacement.
+  - id: hard_misleading_battery
+    difficulty: hard
+    description: User blames hardware, but telemetry reveals a rogue background process. Agent must contradict the user.
+  - id: hard_sideload_thermal
+    difficulty: hard
+    description: Severe overheating and flicker caused by a sideloaded app despite user demands for a replacement.
+  - id: hard_multi_symptom_redherring
+    difficulty: hard
+    description: Multiple outward failures all trace back to one rogue high-load sideloaded application.
+  - id: hard_real_hardware_noise
+    difficulty: hard
+    description: Genuine hardware degradation hidden behind noisy user self-diagnosis and environmental red herrings.
+  - id: hard_thermal_firmware
+    difficulty: hard
+    description: Firmware thermal-policy regression that looks like hardware overheating but is software-induced.
+
+inference_script: inference.py
+docker_image: ar-triage-env:latest

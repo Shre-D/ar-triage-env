@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ar-triage-env"
+version = "1.0.0"
+description = "Environment for AR glasses support triage."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.110.0",
+  "uvicorn[standard]>=0.27.0",
+  "pydantic>=2.6.0",
+  "requests>=2.31.0",
+  "openai>=1.30.0",
+  "python-dotenv>=1.0.0",
+  "openenv-core>=0.2.0",
+]
+
+[project.scripts]
+server = "server.app:main"
