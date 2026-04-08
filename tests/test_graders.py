@@ -46,7 +46,8 @@ class TestGradeEpisode:
         log = self._make_tool_log(["power_log"], "thermal_throttling", "rma_charging_module")
         score, rubric = grade_episode(task, log, "thermal_throttling", "rma_charging_module", 3, 12)
         assert rubric["classification"]["score"] == 0.0
-        assert rubric["fix"]["score"] == 0.30
+        # fix score is 0 when classification is wrong, lucky fixes dont count
+        assert rubric["fix"]["score"] == 0.0
 
     def test_wrong_fix_loses_030(self) -> None:
         task = TASKS["easy_charging_fault"]
@@ -71,7 +72,6 @@ class TestGradeEpisode:
 
     def test_partial_evidence(self) -> None:
         task = TASKS["medium_flicker_diagnosis"]
-        # Only thermal_log, missing display_log
         log = self._make_tool_log(["thermal_log"], "thermal_throttling", "firmware_update")
         score, rubric = grade_episode(task, log, "thermal_throttling", "firmware_update", 3, 12)
         assert rubric["evidence"]["score"] == 0.05  # partial
@@ -86,4 +86,4 @@ class TestGradeEpisode:
         task = TASKS["easy_charging_fault"]
         log = self._make_tool_log(["power_log"], "charging_hardware_fault", "rma_charging_module")
         score, _ = grade_episode(task, log, "charging_hardware_fault", "rma_charging_module", 3, 12)
-        assert 0.0 <= score <= 1.0
+        assert 0.0 < score < 1.0
