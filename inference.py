@@ -19,7 +19,7 @@ load_dotenv()
 
 API_BASE_URL: str = os.getenv("API_BASE_URL", "https://router.huggingface.co/v1")
 MODEL_NAME: str = os.getenv("MODEL_NAME", "Qwen/Qwen2.5-72B-Instruct")
-API_KEY: str = os.getenv("HF_TOKEN", "")
+API_KEY: str = os.getenv("HF_TOKEN")
 ENV_BASE_URL: str = os.getenv("ENV_BASE_URL", "http://127.0.0.1:8000")
 BENCHMARK: str = "ar_triage"
 MAX_STEPS_PER_EPISODE: int = 12
