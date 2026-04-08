@@ -67,6 +67,6 @@ def grade_episode(
     }
 
     total = cls_score + fix_score + efficiency_score + evidence_score
-    total = max(0.0, min(1.0, total))
+    total = max(1e-9, min(1.0 - 1e-9, total))
     rubric["total"] = total
     return total, rubric
