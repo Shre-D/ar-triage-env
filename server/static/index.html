@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AR Triage Environment</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #22263a;
+    --border: #2e3350;
+    --text: #e2e4f0;
+    --muted: #6b7099;
+    --easy: #22c55e;
+    --medium: #f59e0b;
+    --hard: #f97316;
+    --very-hard: #ef4444;
+    --blue: #3b82f6;
+    --purple: #a855f7;
+    --cyan: #06b6d4;
+    --green: #22c55e;
+    --red: #ef4444;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 13px;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-shrink: 0;
+  }
+
+  header h1 { font-size: 16px; font-weight: 600; letter-spacing: 0.01em; }
+  header p { color: var(--muted); font-size: 12px; }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .badge-easy    { background: #14532d; color: var(--easy); }
+  .badge-medium  { background: #451a03; color: var(--medium); }
+  .badge-hard    { background: #431407; color: var(--hard); }
+  .badge-very-hard { background: #450a0a; color: var(--very-hard); }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 240px 1fr 300px;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .panel {
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .panel-header {
+    padding: 10px 14px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .panel-body { flex: 1; overflow-y: auto; padding: 8px; }
+  .panel-body::-webkit-scrollbar { width: 4px; }
+  .panel-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* Task list */
+  .diff-group { margin-bottom: 8px; }
+  .diff-label {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    padding: 4px 6px 2px;
+    color: var(--muted);
+  }
+
+  .task-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin-bottom: 4px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .task-card:hover { border-color: var(--blue); background: #1e2236; }
+  .task-card.active { border-color: var(--blue); background: #1c2440; }
+  .task-card .tid { font-size: 11px; font-weight: 600; color: var(--text); margin-bottom: 2px; }
+  .task-card .tdesc { font-size: 11px; color: var(--muted); line-height: 1.4; }
+
+  /* Episode panel */
+  .ep-top {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .ticket-box {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+  .ticket-box .ticket-id { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .ticket-box .report { font-size: 13px; line-height: 1.6; }
+  .ticket-meta { display: flex; gap: 12px; margin-top: 8px; }
+  .ticket-meta span { font-size: 11px; color: var(--muted); }
+  .ticket-meta strong { color: var(--text); }
+
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  .btn {
+    padding: 6px 14px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .btn:hover { background: var(--surface); border-color: var(--blue); }
+  .btn-primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .btn-primary:hover { background: #2563eb; border-color: #2563eb; }
+  .btn-danger { background: #7f1d1d; border-color: var(--red); color: #fca5a5; }
+  .btn-sm { padding: 4px 10px; font-size: 11px; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  select {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--text);
+    padding: 5px 10px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .status-bar {
+    display: flex;
+    gap: 14px;
+    padding: 8px 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .stat-item { display: flex; flex-direction: column; gap: 1px; }
+  .stat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .stat-value { font-size: 14px; font-weight: 600; }
+  .stat-value.good { color: var(--green); }
+  .stat-value.warn { color: var(--medium); }
+  .stat-value.bad  { color: var(--red); }
+
+  .committed-pill {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 12px;
+    font-size: 11px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .committed-pill.set { border-color: var(--purple); color: var(--purple); }
+
+  /* Step log */
+  .step-log { flex: 1; overflow-y: auto; padding: 10px 16px; }
+  .step-log::-webkit-scrollbar { width: 4px; }
+  .step-log::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .step-entry {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 8px;
+    overflow: hidden;
+    animation: fadeIn 0.2s ease;
+  }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  .step-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .step-header:hover { background: rgba(255,255,255,0.02); }
+
+  .step-num { font-size: 11px; color: var(--muted); min-width: 36px; }
+  .tool-badge {
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .tool-run_diagnostic  { background: #1e3a5f; color: #60a5fa; }
+  .tool-classify        { background: #2e1065; color: #c084fc; }
+  .tool-apply_fix       { background: #14532d; color: #86efac; }
+  .tool-apply_fix.wrong { background: #450a0a; color: #fca5a5; }
+  .tool-ask_user        { background: #0c4a6e; color: #67e8f9; }
+  .tool-escalate        { background: #431407; color: #fdba74; }
+
+  .step-summary { flex: 1; font-size: 12px; color: var(--muted); }
+  .step-reward {
+    font-size: 12px;
+    font-weight: 600;
+    min-width: 52px;
+    text-align: right;
+  }
+  .step-reward.pos { color: var(--green); }
+  .step-reward.neg { color: var(--red); }
+
+  .step-body {
+    padding: 8px 12px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    display: none;
+  }
+  .step-body.open { display: block; }
+  .step-body pre {
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 180px;
+    overflow-y: auto;
+    line-height: 1.6;
+  }
+
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 200px;
+    gap: 8px;
+    color: var(--muted);
+  }
+  .empty-state .icon { font-size: 32px; }
+  .empty-state p { font-size: 13px; }
+
+  /* Manual tools panel */
+  .tool-buttons {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 8px 16px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+
+  .probe-select-row { display: flex; gap: 6px; align-items: center; }
+
+  /* Right panel - charts */
+  .chart-section { padding: 12px; border-bottom: 1px solid var(--border); }
+  .chart-section h3 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 8px; }
+  .chart-wrap { position: relative; height: 140px; }
+  .chart-wrap-sm { position: relative; height: 110px; }
+
+  .rubric-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  .rubric-table td { padding: 4px 6px; font-size: 12px; }
+  .rubric-table td:last-child { text-align: right; font-weight: 600; }
+  .rubric-bar-row { height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; margin: 2px 0 6px; }
+  .rubric-bar-fill { height: 100%; background: var(--blue); border-radius: 2px; transition: width 0.4s; }
+
+  .score-big {
+    text-align: center;
+    padding: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .score-big .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+  .score-big .value { font-size: 40px; font-weight: 700; margin: 4px 0; }
+
+  .running-indicator {
+    display: inline-block;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--green);
+    animation: pulse 1s infinite;
+    margin-right: 6px;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  .diff-stat-row { display: flex; justify-content: space-between; padding: 4px 0; font-size: 12px; border-bottom: 1px solid var(--border); }
+  .diff-stat-row:last-child { border-bottom: none; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>AR Glasses Support Triage</h1>
+    <p>Interactive evaluation environment for LLM support agents</p>
+  </div>
+  <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+    <span id="health-dot" style="width:8px;height:8px;border-radius:50%;background:#374151;display:inline-block;"></span>
+    <span id="health-label" style="font-size:12px;color:var(--muted);">connecting...</span>
+  </div>
+</header>
+
+<div class="layout">
+
+  <!-- Left: task selector -->
+  <div class="panel">
+    <div class="panel-header">Tasks</div>
+    <div class="panel-body" id="task-list">
+      <div class="empty-state"><span class="icon">⏳</span><p>Loading tasks...</p></div>
+    </div>
+  </div>
+
+  <!-- Center: episode -->
+  <div class="panel" style="border-right:none;">
+
+    <div class="ep-top" id="ticket-area">
+      <div class="empty-state" style="height:80px;">
+        <p>Select a task to begin</p>
+      </div>
+    </div>
+
+    <div class="status-bar" id="status-bar" style="display:none;">
+      <div class="stat-item">
+        <span class="stat-label">Step</span>
+        <span class="stat-value" id="s-step">0 / 12</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Total Reward</span>
+        <span class="stat-value" id="s-reward">0.00</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Classification</span>
+        <span class="committed-pill" id="s-cls">none</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Fix</span>
+        <span class="committed-pill" id="s-fix">none</span>
+      </div>
+      <div style="margin-left:auto;" id="running-badge" style="display:none;"></div>
+    </div>
+
+    <div class="step-log" id="step-log">
+      <div class="empty-state" id="log-empty">
+        <span class="icon">🔍</span>
+        <p>Steps will appear here</p>
+      </div>
+    </div>
+
+    <div class="tool-buttons" id="tool-buttons" style="display:none;">
+      <div class="probe-select-row">
+        <select id="probe-select">
+          <option value="power_log">power_log</option>
+          <option value="thermal_log">thermal_log</option>
+          <option value="display_log">display_log</option>
+          <option value="process_log">process_log</option>
+          <option value="bluetooth_log">bluetooth_log</option>
+          <option value="session_log">session_log</option>
+          <option value="privacy_log">privacy_log</option>
+        </select>
+        <button class="btn btn-sm" onclick="manualDiagnostic()">Run Diagnostic</button>
+      </div>
+      <button class="btn btn-sm" onclick="showClassifyModal()">Classify</button>
+      <button class="btn btn-sm" onclick="showFixModal()">Apply Fix</button>
+      <button class="btn btn-sm" style="color:var(--hard);" onclick="manualEscalate()">Escalate</button>
+    </div>
+
+  </div>
+
+  <!-- Right: charts + stats -->
+  <div class="panel" style="border-right:none; border-left:1px solid var(--border);">
+    <div class="panel-header">Analytics</div>
+    <div class="panel-body" style="padding:0;">
+
+      <div class="score-big" id="score-display" style="display:none;">
+        <div class="label">Terminal Score</div>
+        <div class="value" id="score-value" style="color:var(--green);">-</div>
+      </div>
+
+      <div class="chart-section">
+        <h3>Reward per Step</h3>
+        <div class="chart-wrap">
+          <canvas id="reward-chart"></canvas>
+        </div>
+      </div>
+
+      <div class="chart-section" id="rubric-section" style="display:none;">
+        <h3>Score Rubric</h3>
+        <div id="rubric-body"></div>
+      </div>
+
+      <div class="chart-section">
+        <h3>Task Distribution</h3>
+        <div class="chart-wrap-sm">
+          <canvas id="dist-chart"></canvas>
+        </div>
+      </div>
+
+      <div class="chart-section">
+        <h3>Difficulty Breakdown</h3>
+        <div id="diff-stats"></div>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+
+<!-- Modals -->
+<div id="classify-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:100;display:flex;align-items:center;justify-content:center;display:none;">
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:20px;min-width:300px;">
+    <div style="font-size:14px;font-weight:600;margin-bottom:12px;">Commit Classification</div>
+    <select id="cls-select" style="width:100%;margin-bottom:12px;">
+      <option value="charging_hardware_fault">charging_hardware_fault</option>
+      <option value="thermal_throttling">thermal_throttling</option>
+      <option value="display_panel_degradation">display_panel_degradation</option>
+      <option value="firmware_bug">firmware_bug</option>
+      <option value="rogue_background_process">rogue_background_process</option>
+      <option value="bluetooth_pairing_failure">bluetooth_pairing_failure</option>
+      <option value="user_software_issue">user_software_issue</option>
+      <option value="capture_led_fault">capture_led_fault</option>
+      <option value="unknown">unknown</option>
+    </select>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button class="btn btn-sm" onclick="closeModal('classify-modal')">Cancel</button>
+      <button class="btn btn-sm btn-primary" onclick="manualClassify()">Commit</button>
+    </div>
+  </div>
+</div>
+
+<div id="fix-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:100;display:none;align-items:center;justify-content:center;">
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:20px;min-width:300px;">
+    <div style="font-size:14px;font-weight:600;margin-bottom:12px;">Apply Fix</div>
+    <select id="fix-select" style="width:100%;margin-bottom:12px;">
+      <option value="rma_charging_module">rma_charging_module</option>
+      <option value="rma_display_panel">rma_display_panel</option>
+      <option value="rma_capture_led_assembly">rma_capture_led_assembly</option>
+      <option value="firmware_rollback">firmware_rollback</option>
+      <option value="firmware_update">firmware_update</option>
+      <option value="kill_rogue_process">kill_rogue_process</option>
+      <option value="reset_bluetooth_stack">reset_bluetooth_stack</option>
+      <option value="user_education_uninstall_app">user_education_uninstall_app</option>
+      <option value="escalate_to_hardware_team">escalate_to_hardware_team</option>
+      <option value="no_action_needed">no_action_needed</option>
+    </select>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button class="btn btn-sm" onclick="closeModal('fix-modal')">Cancel</button>
+      <button class="btn btn-sm btn-primary" onclick="manualFix()">Apply</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '';
+let currentTask = null;
+let stepCount = 0;
+let totalReward = 0;
+let rewardHistory = [];
+let episodeDone = false;
+let agentRunning = false;
+let allTasks = [];
+
+// Charts
+let rewardChart = null;
+let distChart = null;
+
+function initRewardChart() {
+  const ctx = document.getElementById('reward-chart').getContext('2d');
+  rewardChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: [],
+      datasets: [{
+        label: 'Reward',
+        data: [],
+        backgroundColor: [],
+        borderRadius: 3,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#6b7099', font: { size: 10 } }, grid: { color: '#2e3350' } },
+        y: {
+          ticks: { color: '#6b7099', font: { size: 10 } },
+          grid: { color: '#2e3350' },
+          suggestedMin: -0.5,
+          suggestedMax: 1.0,
+        }
+      }
+    }
+  });
+}
+
+function updateRewardChart() {
+  if (!rewardChart) return;
+  rewardChart.data.labels = rewardHistory.map((_, i) => `S${i+1}`);
+  rewardChart.data.datasets[0].data = rewardHistory;
+  rewardChart.data.datasets[0].backgroundColor = rewardHistory.map(r => r >= 0 ? '#22c55e66' : '#ef444466');
+  rewardChart.data.datasets[0].borderColor = rewardHistory.map(r => r >= 0 ? '#22c55e' : '#ef4444');
+  rewardChart.data.datasets[0].borderWidth = 1;
+  rewardChart.update('none');
+}
+
+function initDistChart(tasks) {
+  const counts = { easy: 0, medium: 0, hard: 0, very_hard: 0 };
+  tasks.forEach(t => { if (counts[t.difficulty] !== undefined) counts[t.difficulty]++; });
+  const ctx = document.getElementById('dist-chart').getContext('2d');
+  distChart = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: ['Easy', 'Medium', 'Hard', 'Very Hard'],
+      datasets: [{
+        data: [counts.easy, counts.medium, counts.hard, counts.very_hard],
+        backgroundColor: ['#14532d', '#451a03', '#431407', '#450a0a'],
+        borderColor: ['#22c55e', '#f59e0b', '#f97316', '#ef4444'],
+        borderWidth: 2,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: 'right',
+          labels: { color: '#6b7099', font: { size: 10 }, boxWidth: 10 }
+        }
+      }
+    }
+  });
+
+  const diffStats = document.getElementById('diff-stats');
+  diffStats.innerHTML = Object.entries(counts).map(([d, c]) => `
+    <div class="diff-stat-row">
+      <span class="badge badge-${d.replace('_','-')}">${d.replace('_',' ')}</span>
+      <span style="color:var(--text);font-weight:600;">${c} tasks</span>
+    </div>
+  `).join('');
+}
+
+async function checkHealth() {
+  try {
+    const r = await fetch(`${API}/health`);
+    const dot = document.getElementById('health-dot');
+    const label = document.getElementById('health-label');
+    if (r.ok) {
+      dot.style.background = '#22c55e';
+      label.textContent = 'server healthy';
+      label.style.color = '#22c55e';
+    } else {
+      dot.style.background = '#ef4444';
+      label.textContent = 'server error';
+    }
+  } catch {
+    document.getElementById('health-dot').style.background = '#ef4444';
+    document.getElementById('health-label').textContent = 'offline';
+  }
+}
+
+async function loadTasks() {
+  try {
+    const r = await fetch(`${API}/tasks`);
+    const data = await r.json();
+    allTasks = data.tasks || [];
+    renderTaskList(allTasks);
+    initDistChart(allTasks);
+  } catch (e) {
+    document.getElementById('task-list').innerHTML = `<div class="empty-state"><p style="color:var(--red);">Failed to load tasks</p></div>`;
+  }
+}
+
+function renderTaskList(tasks) {
+  const order = ['easy', 'medium', 'hard', 'very_hard'];
+  const grouped = {};
+  order.forEach(d => grouped[d] = []);
+  tasks.forEach(t => { if (grouped[t.difficulty]) grouped[t.difficulty].push(t); });
+
+  const labels = { easy: 'Easy', medium: 'Medium', hard: 'Hard', very_hard: 'Very Hard' };
+  let html = '';
+  order.forEach(diff => {
+    if (!grouped[diff].length) return;
+    html += `<div class="diff-group">
+      <div class="diff-label">${labels[diff]}</div>`;
+    grouped[diff].forEach(t => {
+      const short = t.task_id.replace(/^(easy|medium|hard|very_hard)_/, '').replace(/_/g, ' ');
+      html += `<div class="task-card" id="tc-${t.task_id}" onclick="selectTask('${t.task_id}')">
+        <div class="tid">${short}</div>
+        <div class="tdesc">${t.ticket_id || ''}</div>
+      </div>`;
+    });
+    html += `</div>`;
+  });
+  document.getElementById('task-list').innerHTML = html;
+}
+
+async function selectTask(taskId) {
+  if (agentRunning) return;
+  document.querySelectorAll('.task-card').forEach(c => c.classList.remove('active'));
+  const card = document.getElementById(`tc-${taskId}`);
+  if (card) card.classList.add('active');
+
+  currentTask = taskId;
+  resetEpisodeUI();
+
+  try {
+    const r = await fetch(`${API}/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task_id: taskId })
+    });
+    const data = await r.json();
+    renderTicket(data.observation, data.info);
+    updateStatusBar(data.observation, 0);
+  } catch (e) {
+    showError('Failed to reset: ' + e.message);
+  }
+}
+
+function resetEpisodeUI() {
+  stepCount = 0;
+  totalReward = 0;
+  rewardHistory = [];
+  episodeDone = false;
+
+  document.getElementById('step-log').innerHTML = `<div class="empty-state" id="log-empty"><span class="icon">🔍</span><p>Steps will appear here</p></div>`;
+  document.getElementById('status-bar').style.display = 'none';
+  document.getElementById('tool-buttons').style.display = 'none';
+  document.getElementById('rubric-section').style.display = 'none';
+  document.getElementById('score-display').style.display = 'none';
+  updateRewardChart();
+}
+
+function renderTicket(obs, info) {
+  const t = obs.ticket;
+  const diff = info ? (info.difficulty || '') : '';
+  const diffClass = diff.replace('_', '-');
+  document.getElementById('ticket-area').innerHTML = `
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+      <span class="badge badge-${diffClass}">${diff.replace('_',' ')}</span>
+      <span style="font-size:12px;color:var(--muted);">${currentTask}</span>
+      <div style="margin-left:auto;display:flex;gap:6px;">
+        <select id="model-select" style="font-size:11px;padding:3px 8px;">
+          <option value="qwen2.5:7b">Qwen2.5 7B</option>
+          <option value="mistral:7b">Mistral 7B</option>
+          <option value="phi3.5:mini">Phi3.5 Mini</option>
+          <option value="gemma2:9b">Gemma2 9B</option>
+        </select>
+        <button class="btn btn-primary btn-sm" id="run-btn" onclick="runAgent()">Run Agent</button>
+        <button class="btn btn-sm" onclick="selectTask(currentTask)">Reset</button>
+      </div>
+    </div>
+    <div class="ticket-box">
+      <div class="ticket-id">${t.ticket_id}</div>
+      <div class="report">${t.user_report}</div>
+      <div class="ticket-meta">
+        <span><strong>${t.device_model}</strong></span>
+        <span>fw <strong>${t.firmware_version}</strong></span>
+        <span>${t.reported_at.replace('T', ' ').replace('Z', ' UTC')}</span>
+      </div>
+    </div>
+  `;
+  document.getElementById('status-bar').style.display = 'flex';
+  document.getElementById('tool-buttons').style.display = 'flex';
+}
+
+function updateStatusBar(obs, reward) {
+  totalReward += reward;
+  stepCount = 12 - obs.steps_remaining;
+
+  const stepEl = document.getElementById('s-step');
+  if (stepEl) stepEl.textContent = `${stepCount} / 12`;
+
+  const rewEl = document.getElementById('s-reward');
+  if (rewEl) {
+    rewEl.textContent = totalReward.toFixed(3);
+    rewEl.className = 'stat-value ' + (totalReward >= 0 ? 'good' : 'bad');
+  }
+
+  const clsEl = document.getElementById('s-cls');
+  if (clsEl) {
+    clsEl.textContent = obs.classification_committed || 'none';
+    clsEl.className = 'committed-pill' + (obs.classification_committed ? ' set' : '');
+  }
+
+  const fixEl = document.getElementById('s-fix');
+  if (fixEl) {
+    fixEl.textContent = obs.fix_committed || 'none';
+    fixEl.className = 'committed-pill' + (obs.fix_committed ? ' set' : '');
+  }
+}
+
+function addStepEntry(stepNum, tool, args, result, reward, info) {
+  const logEl = document.getElementById('step-log');
+  const empty = document.getElementById('log-empty');
+  if (empty) empty.remove();
+
+  rewardHistory.push(reward);
+  updateRewardChart();
+
+  const isWrong = tool === 'apply_fix' && info && info.error;
+  const rwSign = reward >= 0 ? '+' : '';
+  const rwClass = reward >= 0 ? 'pos' : 'neg';
+
+  const summary = summarizeAction(tool, args, result);
+  const bodyContent = JSON.stringify({ args, result }, null, 2);
+  const id = `step-${stepNum}`;
+
+  const div = document.createElement('div');
+  div.className = 'step-entry';
+  div.innerHTML = `
+    <div class="step-header" onclick="toggleStep('${id}')">
+      <span class="step-num">Step ${stepNum}</span>
+      <span class="tool-badge tool-${tool} ${isWrong ? 'wrong' : ''}">${tool}</span>
+      <span class="step-summary">${summary}</span>
+      <span class="step-reward ${rwClass}">${rwSign}${reward.toFixed(3)}</span>
+    </div>
+    <div class="step-body" id="${id}">
+      <pre>${escHtml(bodyContent)}</pre>
+    </div>
+  `;
+  logEl.appendChild(div);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function summarizeAction(tool, args, result) {
+  if (tool === 'run_diagnostic') return `probe: ${args.probe || '?'}`;
+  if (tool === 'classify') return `label: ${args.label || '?'}`;
+  if (tool === 'apply_fix') return `fix: ${args.fix || '?'}`;
+  if (tool === 'ask_user') return (args.question || '').slice(0, 60);
+  if (tool === 'escalate') return 'escalated to human';
+  return '';
+}
+
+function toggleStep(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.toggle('open');
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function showRubric(rubric, score) {
+  document.getElementById('score-display').style.display = 'block';
+  const sv = document.getElementById('score-value');
+  sv.textContent = score.toFixed(3);
+  sv.style.color = score >= 0.7 ? 'var(--green)' : score >= 0.4 ? 'var(--medium)' : 'var(--red)';
+
+  const items = [
+    { key: 'classification', label: 'Diagnosis', max: 0.50 },
+    { key: 'fix', label: 'Fix', max: 0.30 },
+    { key: 'efficiency', label: 'Efficiency', max: 0.10 },
+    { key: 'evidence', label: 'Evidence', max: 0.10 },
+  ];
+
+  let html = '';
+  items.forEach(item => {
+    const s = rubric[item.key] ? rubric[item.key].score : 0;
+    const pct = Math.min(100, (s / item.max) * 100).toFixed(0);
+    const color = pct >= 80 ? 'var(--green)' : pct >= 40 ? 'var(--medium)' : 'var(--red)';
+    html += `
+      <table class="rubric-table"><tr>
+        <td style="color:var(--text);">${item.label}</td>
+        <td style="color:${color};">${s.toFixed(3)} / ${item.max}</td>
+      </tr></table>
+      <div class="rubric-bar-row"><div class="rubric-bar-fill" style="width:${pct}%;background:${color};"></div></div>
+    `;
+  });
+  document.getElementById('rubric-body').innerHTML = html;
+  document.getElementById('rubric-section').style.display = 'block';
+}
+
+async function runAgent() {
+  if (!currentTask || agentRunning) return;
+  const model = document.getElementById('model-select').value;
+
+  await selectTask(currentTask);
+
+  agentRunning = true;
+  episodeDone = false;
+  document.getElementById('run-btn').disabled = true;
+  document.getElementById('tool-buttons').style.display = 'none';
+
+  const badge = document.getElementById('running-badge');
+  badge.innerHTML = `<span class="running-indicator"></span><span style="font-size:12px;color:var(--green);">${model} running</span>`;
+  badge.style.display = 'flex';
+  badge.style.alignItems = 'center';
+
+  try {
+    const resp = await fetch(`${API}/ui/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task_id: currentTask, model })
+    });
+
+    if (!resp.ok) {
+      const err = await resp.text();
+      showError('Agent error: ' + err);
+      return;
+    }
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        if (line.startsWith('data: ')) {
+          try {
+            const ev = JSON.parse(line.slice(6));
+            handleAgentEvent(ev);
+          } catch {}
+        }
+      }
+    }
+  } catch (e) {
+    showError('Agent connection failed: ' + e.message);
+  } finally {
+    agentRunning = false;
+    document.getElementById('run-btn').disabled = false;
+    badge.style.display = 'none';
+    document.getElementById('tool-buttons').style.display = 'flex';
+  }
+}
+
+function handleAgentEvent(ev) {
+  if (ev.type === 'step') {
+    addStepEntry(ev.step, ev.tool, ev.args, ev.result, ev.reward, ev.info);
+    updateStatusBar(ev.observation, ev.reward);
+  } else if (ev.type === 'done') {
+    if (ev.rubric) showRubric(ev.rubric, ev.terminal_score || 0);
+    episodeDone = true;
+  } else if (ev.type === 'error') {
+    showError(ev.message);
+  }
+}
+
+// Manual tools
+async function sendStep(action) {
+  if (episodeDone) return;
+  try {
+    const r = await fetch(`${API}/step`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(action)
+    });
+    const data = await r.json();
+    const stepNum = 12 - data.observation.steps_remaining;
+    addStepEntry(stepNum, action.tool, action.args, data.info.tool_result, data.reward, data.info);
+    updateStatusBar(data.observation, data.reward);
+    if (data.done) {
+      episodeDone = true;
+      if (data.info.rubric) showRubric(data.info.rubric, data.info.terminal_score || 0);
+    }
+  } catch (e) {
+    showError(e.message);
+  }
+}
+
+function manualDiagnostic() {
+  const probe = document.getElementById('probe-select').value;
+  sendStep({ tool: 'run_diagnostic', args: { probe } });
+}
+
+function showClassifyModal() {
+  document.getElementById('classify-modal').style.display = 'flex';
+}
+
+function showFixModal() {
+  document.getElementById('fix-modal').style.display = 'flex';
+}
+
+function closeModal(id) {
+  document.getElementById(id).style.display = 'none';
+}
+
+function manualClassify() {
+  const label = document.getElementById('cls-select').value;
+  closeModal('classify-modal');
+  sendStep({ tool: 'classify', args: { label } });
+}
+
+function manualFix() {
+  const fix = document.getElementById('fix-select').value;
+  closeModal('fix-modal');
+  sendStep({ tool: 'apply_fix', args: { fix } });
+}
+
+function manualEscalate() {
+  sendStep({ tool: 'escalate', args: {} });
+}
+
+function showError(msg) {
+  const logEl = document.getElementById('step-log');
+  const div = document.createElement('div');
+  div.style.cssText = 'padding:8px 12px;background:#450a0a;border:1px solid var(--red);border-radius:6px;color:#fca5a5;font-size:12px;margin-bottom:8px;';
+  div.textContent = msg;
+  logEl.appendChild(div);
+}
+
+// Init
+initRewardChart();
+checkHealth();
+loadTasks();
+setInterval(checkHealth, 10000);
+
+// Close modals on backdrop click
+document.getElementById('classify-modal').addEventListener('click', function(e) {
+  if (e.target === this) closeModal('classify-modal');
+});
+document.getElementById('fix-modal').addEventListener('click', function(e) {
+  if (e.target === this) closeModal('fix-modal');
+});
+</script>
+</body>
+</html>
