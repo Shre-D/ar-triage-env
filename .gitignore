@@ -15,4 +15,5 @@ benchmark_results/
 # AI tools
 .claude
 .codex
-.gemini*.png
+.gemini
+*.png
