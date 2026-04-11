@@ -4,8 +4,8 @@ description: >
   AR Glasses Support Triage. This environment simulates first line customer
   support for an AR glasses product. The agent reviews a ticket, gathers
   device telemetry through structured tool calls, and commits to a diagnosis
-  and a next action. The task set includes eleven deterministic cases across
-  easy, medium, and hard difficulty levels.
+  and a next action. The task set includes seventeen deterministic cases across
+  easy, medium, hard, and very hard difficulty levels.
 
 author: "AR Glasses Support Triage Team"
 license: MIT
@@ -36,7 +36,7 @@ observation_space:
 reward:
   type: dense
   range: [-2.0, 1.0]
-  terminal_score_range: [0.0, 1.0]
+  terminal_score_range: [0.01, 0.99]
 
 tasks:
   - id: easy_charging_fault
@@ -72,6 +72,24 @@ tasks:
   - id: hard_thermal_firmware
     difficulty: hard
     description: Firmware thermal-policy regression that looks like hardware overheating but is software-induced.
+  - id: easy_user_software_issue
+    difficulty: easy
+    description: New device with normal first-day setup drain; agent must avoid reflexive replacement.
+  - id: easy_pogo_contact_fault
+    difficulty: easy
+    description: Corroded charging contacts produce NO_CONTACT telemetry rather than a fault code; distinct fix path from IC failure.
+  - id: medium_privacy_led_fault
+    difficulty: medium
+    description: Physical drop opens the capture LED circuit while leaving the camera working; 8 photos taken with no visible indicator.
+  - id: very_hard_dual_fault
+    difficulty: very_hard
+    description: Concurrent independent faults (dead-pixel cluster plus rogue drain); agent must identify the primary hardware fault.
+  - id: very_hard_firmware_hardware_interaction
+    difficulty: very_hard
+    description: Firmware update surfaces a latent charging IC fault; user blames firmware but telemetry points to hardware replacement.
+  - id: hard_hey_meta_loop
+    difficulty: hard
+    description: Firmware wake-word detector misfires 298 times a day; only visible in session_log, looks like rogue process from power and thermal logs.
 
 inference_script: inference.py
 docker_image: ar-triage-env:latest

@@ -11,6 +11,8 @@ tags: [openenv, llm-agents, tool-use, support-triage]
 ---
 # AR Glasses Support Triage
 
+**Team Crytorch**
+
 AR Glasses Support Triage is an environment for evaluating how well an agent can handle a realistic customer support workflow. The agent receives a support ticket, chooses which device checks to run, decides what the actual problem is, and commits to the next action. The environment scores both the final answer and the quality of the path taken to reach it.
 
 This project is built around a job people actually do. A first line support agent rarely gets a clean description of the real issue. People describe symptoms, guess at causes, and sometimes ask for the wrong outcome. The environment is designed around that tension.
@@ -26,6 +28,12 @@ In plain language, the agent is acting like a support worker for AR glasses.
 5. It chooses a next action from a fixed set of fixes.
 
 Some of those fix names start with `rma_`. In normal language that means asking for a hardware replacement.
+
+### Interactive Dashboard
+
+The environment ships with a web dashboard at `/ui` that lets you step through episodes manually, inspect per-step rewards, and review the terminal rubric.
+
+![Dashboard](assets/ui_dashboard.png)
 
 ## Why We Chose This Problem
 
@@ -55,7 +63,7 @@ Each step is one JSON action.
 | `apply_fix`      | Commit to the next action to resolve the case | `{"tool":"apply_fix","args":{"fix":"firmware_update"}}`                                      |
 | `escalate`       | Hand the case to a human                      | `{"tool":"escalate","args":{}}`                                                              |
 
-Available diagnostics are `power_log`, `thermal_log`, `display_log`, `process_log`, and `bluetooth_log`.
+Available diagnostics are `power_log`, `thermal_log`, `display_log`, `process_log`, `bluetooth_log`, `session_log`, and `privacy_log`.
 
 ### Observation Space
 
@@ -77,24 +85,26 @@ In human terms, the observation contains the customer ticket, the full history o
 
 The reward is intentionally dense so the agent gets feedback before the episode ends.
 
-| Signal                        | Reward         |
-| ----------------------------- | -------------- |
-| Every step costs a little     | `-0.02`      |
-| First useful diagnostic       | `+0.10`      |
-| First less useful diagnostic  | `+0.02`      |
-| Repeating the same diagnostic | `-0.05`      |
-| Malformed action              | `-0.10`      |
-| Correct classification        | `+0.05` once |
-| Wrong replacement request     | `-0.30`      |
+| Signal                        | Reward                                         |
+| ----------------------------- | ---------------------------------------------- |
+| Every step costs a little     | `-0.02` increasing as the episode progresses |
+| First useful diagnostic       | `+0.10`                                      |
+| First less useful diagnostic  | `+0.02`                                      |
+| Repeating the same diagnostic | `-0.05`                                      |
+| Malformed action              | `-0.10`                                      |
+| Correct classification        | `+0.05` once                                 |
+| Wrong replacement request     | `-0.30`                                      |
 
-At the end of the episode the grader adds a normalized terminal score from `0.0` to `1.0`.
+The step penalty grows quadratically over the episode so that wasting steps late costs more than exploring early. At step 1 the penalty is roughly `-0.021` and at step 12 it reaches `-0.04`.
 
-| Terminal rubric         | Weight   |
-| ----------------------- | -------- |
-| Correct diagnosis       | `0.50` |
-| Correct next action     | `0.30` |
-| Efficient path          | `0.10` |
-| Used the right evidence | `0.10` |
+At the end of the episode the grader adds a normalized terminal score clamped to the range `[0.01, 0.99]`.
+
+| Terminal rubric         | Weight   | Notes                                                           |
+| ----------------------- | -------- | --------------------------------------------------------------- |
+| Correct diagnosis       | `0.50` | Partial credit for causally adjacent misclassifications         |
+| Correct next action     | `0.30` | Only awarded when the diagnosis is also correct                 |
+| Efficient path          | `0.10` | Scales with how early the agent committed, not just probe count |
+| Used the right evidence | `0.10` | Proportional to the fraction of relevant probes checked         |
 
 ### Episode Boundaries
 
@@ -102,7 +112,7 @@ An episode ends when the agent applies a fix, escalates, or uses all 12 steps.
 
 ## Task Suite
 
-The live environment includes 11 deterministic tasks.
+The live environment includes 17 deterministic tasks.
 
 ### Core Benchmark Tasks
 
@@ -118,16 +128,45 @@ These are the three tasks used by default in `inference.py`. They provide the re
 
 These tasks broaden the environment so it feels like a small benchmark instead of three isolated demos.
 
-| Task ID                           | Difficulty | Summary                                                               |
-| --------------------------------- | ---------- | --------------------------------------------------------------------- |
-| `easy_bluetooth_failure`        | Easy       | Straightforward pairing failure                                       |
-| `easy_false_alarm`              | Easy       | New device battery concern that is actually normal setup behavior     |
-| `medium_firmware_regression`    | Medium     | Black screen freezes after a firmware update                          |
-| `medium_display_degradation`    | Medium     | Growing dead pixel cluster that really does need hardware replacement |
-| `hard_sideload_thermal`         | Hard       | Severe heat and flicker caused by a sideloaded app                    |
-| `hard_multi_symptom_redherring` | Hard       | Many outward failures caused by one overloaded app                    |
-| `hard_real_hardware_noise`      | Hard       | A real hardware problem hidden behind misleading user guesses         |
-| `hard_thermal_firmware`         | Hard       | Heat symptoms caused by aggressive firmware thermal policy            |
+| Task ID                                     | Difficulty | Summary                                                                                |
+| ------------------------------------------- | ---------- | -------------------------------------------------------------------------------------- |
+| `easy_bluetooth_failure`                  | Easy       | Straightforward pairing failure                                                        |
+| `easy_false_alarm`                        | Easy       | New device battery concern that is actually normal setup behavior                      |
+| `medium_firmware_regression`              | Medium     | Black screen freezes after a firmware update                                           |
+| `medium_display_degradation`              | Medium     | Growing dead pixel cluster that really does need hardware replacement                  |
+| `hard_sideload_thermal`                   | Hard       | Severe heat and flicker caused by a sideloaded app                                     |
+| `hard_multi_symptom_redherring`           | Hard       | Many outward failures caused by one overloaded app                                     |
+| `hard_real_hardware_noise`                | Hard       | A real hardware problem hidden behind misleading user guesses                          |
+| `hard_thermal_firmware`                   | Hard       | Heat symptoms caused by aggressive firmware thermal policy                             |
+| `easy_user_software_issue`                | Easy       | New device drain explained by normal first-day setup activity                          |
+| `easy_pogo_contact_fault`                 | Easy       | Charging contacts corroded by sweat; IC is healthy but gets no current                 |
+| `medium_privacy_led_fault`                | Medium     | Capture LED circuit opened by a drop; camera still recording with no visible indicator |
+| `very_hard_dual_fault`                    | Very Hard  | Dead pixel cluster and rogue drain at the same time                                    |
+| `very_hard_firmware_hardware_interaction` | Very Hard  | Firmware update surfaces a latent charging IC fault the user blames on software        |
+| `hard_hey_meta_loop`                      | Hard       | Firmware wake-word bug fires 298 false activations a day; only visible in session_log  |
+
+## Model Benchmarks
+
+We ran the full 17-task suite across three open models via Ollama with deterministic guardrails enabled. Easy tasks cluster high for all models. Hard and very hard tasks produce a wide spread, confirming the difficulty calibration is working.
+
+| Model          | Easy | Medium | Hard | Very Hard | Mean |
+| -------------- | ---- | ------ | ---- | --------- | ---- |
+| Qwen2.5 7B    | 0.97 | 0.99   | 0.56 | 0.55      | 0.78 |
+| Mistral 7B    | 0.97 | 0.99   | 0.89 | 0.52      | 0.89 |
+| Gemma2 9B     | 0.77 | 0.99   | 0.49 | 0.15      | 0.65 |
+
+Key takeaways from the benchmark:
+
+- All three models solve easy and medium tasks near-perfectly, which validates that the tasks are solvable and the guardrails work.
+- Hard tasks separate the models clearly. Mistral 7B scores 0.89 while Gemma2 9B drops to 0.49.
+- Very hard tasks are genuinely difficult. Gemma2 9B averages 0.15 on the two very hard tasks, while the other two models hover around 0.5.
+- The spread from easy to very hard within a single model (e.g. Gemma2 going from 0.99 on medium to 0.15 on very hard) confirms the difficulty tiers are well calibrated.
+
+### Score Heatmap
+
+The heatmap below shows per-task scores for each model. Green cells are near-perfect scores and red cells are failures.
+
+![Benchmark Heatmap](benchmark_results/benchmark_assisted_heatmap.png)
 
 ## Benchmark Work We Did
 
@@ -165,17 +204,17 @@ We also reviewed alternate weight settings for the terminal rubric and for penal
 
 The shipped baseline uses deterministic settings intended to be easy to reproduce.
 
-| Setting               | Value                                        |
-| --------------------- | -------------------------------------------- |
-| Model client          | OpenAI Python client                         |
-| API key variable      | `HF_TOKEN`                                 |
-| API base variable     | `API_BASE_URL`                             |
-| Model variable        | `MODEL_NAME`                               |
-| Default model         | `Qwen/Qwen2.5-72B-Instruct`                |
-| Temperature           | `0.0`                                      |
-| Max steps per episode | `12`                                       |
-| Default task set      | Core 3 tasks                                 |
-| Optional task set     | All 11 tasks with `AR_TRIAGE_TASK_SET=all` |
+| Setting               | Value                                           |
+| --------------------- | ----------------------------------------------- |
+| Model client          | OpenAI Python client                            |
+| API key variable      | `OPENAI_API_KEY` (falls back to `HF_TOKEN`) |
+| API base variable     | `API_BASE_URL`                                |
+| Model variable        | `MODEL_NAME`                                  |
+| Default model         | `Qwen/Qwen2.5-72B-Instruct`                   |
+| Temperature           | `0.0`                                         |
+| Max steps per episode | `12`                                          |
+| Default task set      | Core 3 tasks                                    |
+| Optional task set     | All 17 tasks with `AR_TRIAGE_TASK_SET=all`    |
 
 ## How We Thought About The Design
 
@@ -199,7 +238,7 @@ This was an important design choice. Helpful sounding models often mirror the us
 
 ### 5. Expand Beyond The Minimum
 
-The required three tasks are present and remain the official baseline path. We expanded the live environment to eleven tasks so the repository feels like a small evaluation suite rather than a narrow demo.
+The required three tasks are present and remain the official baseline path. We expanded the live environment to seventeen tasks across four difficulty tiers so the repository feels like a small evaluation suite rather than a narrow demo.
 
 ## Repository Guide
 
@@ -254,7 +293,7 @@ export HF_TOKEN=hf_xxx
 python inference.py
 ```
 
-### Run The Full 11 Task Suite
+### Run The Full 17-Task Suite
 
 ```bash
 export AR_TRIAGE_TASK_SET=all
@@ -327,7 +366,18 @@ Why this matters:
 
 ## Additional Notes
 
-In the real world, the user could provide us with updated inputs, and we may have to account for that. Apart from that, Telemetry data could be filled with noise and we should probably take care of that too.
+The `ask_user` action uses synonym-aware matching so agents do not need to guess the exact
+keyword the task was authored with. Asking about a "charger" matches the same response as
+asking about "charging" or "cable". Word boundary matching is also applied so partial word
+collisions do not accidentally trigger the wrong response.
+
+The terminal grader uses a causal adjacency map for classification scoring. An agent that
+identifies `display_panel_degradation` when the correct answer is `thermal_throttling` gets
+partial credit because thermal issues genuinely cause display failures. Completely unrelated
+guesses still score zero.
+
+In the real world the user could provide updated inputs mid-episode and telemetry data
+often contains noise. Both are worth accounting for in future iterations.
 
 ## License
 
