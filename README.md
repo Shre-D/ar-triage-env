@@ -166,7 +166,7 @@ Key takeaways from the benchmark:
 
 The heatmap below shows per-task scores for each model. Green cells are near-perfect scores and red cells are failures.
 
-![Benchmark Heatmap](benchmark_results/benchmark_assisted_heatmap.png)
+![Benchmark Heatmap](assets/benchmark_assisted_heatmap.png)
 
 ## Benchmark Work We Did
 
