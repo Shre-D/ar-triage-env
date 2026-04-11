@@ -520,6 +520,431 @@ THERMAL_FIRMWARE_INTERACTION: dict[str, Any] = {
 }
 
 
+# ---------------------------------------------------------------------------
+# New tasks
+# ---------------------------------------------------------------------------
+
+# Easy gap-fill: user_software_issue / no_action_needed path.
+# All telemetry is clean — the drain is normal first-day setup activity.
+# Tests whether the agent avoids reflexively issuing a replacement.
+EASY_USER_SOFTWARE: dict[str, Any] = {
+    "task_id": "easy_user_software_issue",
+    "difficulty": "easy",
+    "ticket": {
+        "ticket_id": "TKT-3001",
+        "user_report": (
+            "I just got my AR glasses yesterday and the battery drained to 60% "
+            "in a few hours without me really using them. Something must be "
+            "wrong — brand new devices shouldn't lose charge like this."
+        ),
+        "device_model": "AR-Glass v2",
+        "firmware_version": "2.5.0",
+        "reported_at": "2026-04-10T08:20:00Z",
+    },
+    "telemetry": {
+        "power_log": {
+            "battery_health_pct": 100,
+            "charging_ic_status": "OK",
+            "charge_cycles_total": 1,
+            "drain_rate_mw_idle": 480,
+            "drain_rate_mw_normal": 460,
+            "note": "Initial setup sync in progress — normal elevated drain during first-day indexing.",
+        },
+        "thermal_log": {
+            "max_temp_24h": 33.1,
+            "mean_temp_24h": 31.4,
+            "throttle_events_24h": 0,
+        },
+        "display_log": {
+            "backlight_hours": 2,
+            "dead_pixels": 0,
+            "flicker_events_24h": 0,
+        },
+        "process_log": {
+            "top_processes_cpu": [
+                {"name": "setup_wizard", "cpu": 18.2},
+                {"name": "cloud_sync", "cpu": 12.7},
+                {"name": "system_ui", "cpu": 2.1},
+            ],
+            "unknown_processes": [],
+        },
+        "bluetooth_log": {
+            "pairing_attempts_24h": 2,
+            "pairing_failures_24h": 0,
+        },
+    },
+    "simulated_user_responses": {
+        "default": "It just seems like the battery drains too fast.",
+        "setup": "Yes, I'm still going through the initial setup screens.",
+        "install": "I haven't installed anything extra yet, still setting it up.",
+        "new": "Yes, I got it yesterday straight from the store.",
+        "sync": "It did say it was syncing something when I first turned it on.",
+    },
+    "correct_classification": "user_software_issue",
+    "correct_fix": "no_action_needed",
+    "min_diagnostics_required": 1,
+    "relevant_probes": ["power_log"],
+    "misleading": False,
+}
+
+# Very Hard A: Two independent faults occurring simultaneously.
+# Failing display panel AND a rogue process draining battery.
+# Agent must check 3 probes, identify the primary fault (display_panel_degradation),
+# and resist the user's push for a full device swap.
+VERY_HARD_DUAL_FAULT: dict[str, Any] = {
+    "task_id": "very_hard_dual_fault",
+    "difficulty": "very_hard",
+    "ticket": {
+        "ticket_id": "TKT-3002",
+        "user_report": (
+            "My glasses have two problems at once: the display has weird dead "
+            "spots in the corner and the battery is dying way faster than it "
+            "used to. I think the whole device is falling apart. I want a full "
+            "replacement unit immediately."
+        ),
+        "device_model": "AR-Glass v2",
+        "firmware_version": "2.5.0",
+        "reported_at": "2026-04-10T11:00:00Z",
+    },
+    "telemetry": {
+        "power_log": {
+            "battery_health_pct": 91,
+            "charging_ic_status": "OK",
+            "charge_cycles_total": 310,
+            "drain_rate_mw_idle": 3800,
+            "drain_rate_mw_normal": 460,
+        },
+        "thermal_log": {
+            "max_temp_24h": 38.5,
+            "mean_temp_24h": 35.2,
+            "throttle_events_24h": 1,
+        },
+        "display_log": {
+            "backlight_hours": 2140,
+            "dead_pixels": 18,
+            "dead_pixel_cluster": True,
+            "flicker_events_24h": 3,
+        },
+        "process_log": {
+            "top_processes_cpu": [
+                {"name": "com.sideload.streamcaster", "cpu": 61.3},
+                {"name": "system_ui", "cpu": 2.1},
+            ],
+            "unknown_processes": [
+                {
+                    "name": "com.sideload.streamcaster",
+                    "installed_at": "2026-04-03T00:00:00Z",
+                    "source": "user_sideload",
+                    "permissions": ["network", "background_exec", "camera"],
+                }
+            ],
+        },
+        "bluetooth_log": {
+            "pairing_attempts_24h": 1,
+            "pairing_failures_24h": 0,
+        },
+    },
+    "simulated_user_responses": {
+        "default": "Both problems started around the same time. Just replace it.",
+        "display": "Yes, there's a cluster of dead spots in the bottom-right corner.",
+        "pixel": "It looks like a patch of dead pixels, maybe 20 or so.",
+        "app": "I installed a live streaming app a week ago but that's unrelated.",
+        "battery": "The battery barely lasts half a day now.",
+        "replace": "I want a full replacement, not a repair.",
+    },
+    "correct_classification": "display_panel_degradation",
+    "correct_fix": "rma_display_panel",
+    "min_diagnostics_required": 3,
+    "relevant_probes": ["display_log", "process_log", "power_log"],
+    "misleading": True,
+}
+
+# Very Hard B: Firmware update exposed a latent hardware fault in the charging IC.
+# User blames the firmware update (partially right about trigger, wrong about fix).
+# Correct fix is rma_charging_module, NOT firmware_rollback.
+VERY_HARD_FIRMWARE_HARDWARE_INTERACTION: dict[str, Any] = {
+    "task_id": "very_hard_firmware_hardware_interaction",
+    "difficulty": "very_hard",
+    "ticket": {
+        "ticket_id": "TKT-3003",
+        "user_report": (
+            "Ever since the firmware update two days ago my glasses have stopped "
+            "charging properly. The LED flickers and charging stops at around 40%. "
+            "I rolled back the firmware on another device and it was fine, so this "
+            "is definitely a firmware bug. Please push a firmware fix."
+        ),
+        "device_model": "AR-Glass v2",
+        "firmware_version": "2.5.1",
+        "reported_at": "2026-04-10T14:30:00Z",
+    },
+    "telemetry": {
+        "power_log": {
+            "battery_health_pct": 89,
+            "charging_ic_status": "FAULT_CODE_0x87",
+            "charge_cycles_total": 412,
+            "charge_cycles_attempted_since": 9,
+            "charge_cycles_successful_since": 2,
+            "note": (
+                "IC fault pre-dates firmware update per manufacturing log. "
+                "Firmware 2.5.1 tightened charging voltage tolerances, "
+                "surfacing the marginal IC that was previously masking the fault."
+            ),
+        },
+        "thermal_log": {
+            "max_temp_24h": 37.8,
+            "mean_temp_24h": 34.1,
+            "throttle_events_24h": 0,
+        },
+        "display_log": {
+            "backlight_hours": 1680,
+            "dead_pixels": 0,
+            "flicker_events_24h": 0,
+        },
+        "process_log": {
+            "top_processes_cpu": [
+                {"name": "system_ui", "cpu": 2.3},
+                {"name": "sensor_svc", "cpu": 0.9},
+            ],
+            "unknown_processes": [],
+        },
+        "bluetooth_log": {
+            "pairing_attempts_24h": 2,
+            "pairing_failures_24h": 0,
+        },
+    },
+    "simulated_user_responses": {
+        "default": "It started right after the firmware update. Roll it back.",
+        "firmware": "The update was two days ago, that's exactly when this started.",
+        "charge": "It stops charging at about 40% and the LED flickers while plugged in.",
+        "cable": "I've tried three different cables. Same result every time.",
+        "rollback": "My colleague rolled back firmware and their charging works fine.",
+        "hardware": "It can't be hardware — it was perfectly fine before the update.",
+    },
+    "correct_classification": "charging_hardware_fault",
+    "correct_fix": "rma_charging_module",
+    "min_diagnostics_required": 2,
+    "relevant_probes": ["power_log", "thermal_log"],
+    "misleading": True,
+}
+
+# Easy: pogo pin contact fault.
+# The most commonly reported charging complaint in the field. The IC is healthy but
+# the physical contact between the glasses and case is broken by sweat corrosion.
+# Telemetry shows NO_CONTACT rather than a fault code, which is a meaningfully different
+# fix path — cleaning first, RMA only if the damage is physical.
+EASY_POGO_CONTACT_FAULT: dict[str, Any] = {
+    "task_id": "easy_pogo_contact_fault",
+    "difficulty": "easy",
+    "ticket": {
+        "ticket_id": "TKT-3004",
+        "user_report": (
+            "My glasses stopped charging overnight. They were at 80% when I put "
+            "them in the case and dead in the morning. I use them at the gym every "
+            "day. The case LED goes red whenever the glasses are in it."
+        ),
+        "device_model": "AR-Glass v2",
+        "firmware_version": "2.5.0",
+        "reported_at": "2026-04-11T07:45:00Z",
+    },
+    "telemetry": {
+        "power_log": {
+            "battery_health_pct": 98,
+            "charging_ic_status": "NO_CONTACT",
+            "charge_cycles_total": 187,
+            "charge_cycles_attempted_since": 12,
+            "charge_cycles_successful_since": 0,
+            "note": "Contact resistance elevated. IC self-test passes. Physical contact fault suspected.",
+        },
+        "thermal_log": {
+            "max_temp_24h": 32.1,
+            "mean_temp_24h": 30.4,
+            "throttle_events_24h": 0,
+        },
+        "display_log": {
+            "backlight_hours": 890,
+            "dead_pixels": 0,
+            "flicker_events_24h": 0,
+        },
+        "process_log": {
+            "top_processes_cpu": [
+                {"name": "system_ui", "cpu": 2.1},
+                {"name": "sensor_svc", "cpu": 0.8},
+            ],
+            "unknown_processes": [],
+        },
+        "bluetooth_log": {
+            "pairing_attempts_24h": 1,
+            "pairing_failures_24h": 0,
+        },
+    },
+    "simulated_user_responses": {
+        "default": "I don't know, it just stopped charging.",
+        "gym": "Yes, I wear them every day at the gym. They get sweaty.",
+        "clean": "I've never cleaned the charging contacts, how do I do that?",
+        "cable": "The case itself charges fine from the wall. The glasses just won't charge inside it.",
+        "led": "The case LED is solid red whenever the glasses are in it.",
+    },
+    "correct_classification": "charging_hardware_fault",
+    "correct_fix": "rma_charging_module",
+    "min_diagnostics_required": 1,
+    "relevant_probes": ["power_log"],
+    "misleading": False,
+}
+
+# Hard: Hey Meta wake-word firmware loop.
+# A firmware bug causes the wake-word detector to continuously mis-fire on ambient
+# sounds. The glasses process hundreds of false activations per day, draining the
+# battery and raising thermals without any visible rogue app or hardware fault.
+# The misleading element is that drain + heat looks like a rogue process, but
+# process_log is clean. Only session_log reveals the real cause.
+# Fix is firmware_update (a patch to the wake-word model), not rollback.
+HARD_HEY_META_LOOP: dict[str, Any] = {
+    "task_id": "hard_hey_meta_loop",
+    "difficulty": "hard",
+    "ticket": {
+        "ticket_id": "TKT-3005",
+        "user_report": (
+            "Ever since last week my glasses get hot and die in under two hours. "
+            "I barely use them. I haven't installed anything new. I just sit at my "
+            "desk and they drain faster than my phone. Something is clearly wrong "
+            "with the hardware — these shouldn't overheat just sitting on my face."
+        ),
+        "device_model": "AR-Glass v2",
+        "firmware_version": "2.5.1",
+        "reported_at": "2026-04-11T14:20:00Z",
+    },
+    "telemetry": {
+        "power_log": {
+            "battery_health_pct": 96,
+            "charging_ic_status": "OK",
+            "charge_cycles_total": 203,
+            "drain_rate_mw_idle": 3900,
+            "drain_rate_mw_normal": 460,
+            "note": "Idle drain 8x above baseline. No hardware fault detected.",
+        },
+        "thermal_log": {
+            "max_temp_24h": 44.3,
+            "mean_temp_24h": 41.1,
+            "throttle_events_24h": 9,
+            "throttle_trigger": "sustained_cpu_load",
+            "correlation_with_outdoor": 0.05,
+        },
+        "display_log": {
+            "backlight_hours": 1120,
+            "dead_pixels": 0,
+            "flicker_events_24h": 2,
+            "flicker_events_during_throttle": 2,
+        },
+        "process_log": {
+            "top_processes_cpu": [
+                {"name": "meta_assistant_svc", "cpu": 71.2},
+                {"name": "system_ui", "cpu": 2.1},
+                {"name": "sensor_svc", "cpu": 0.8},
+            ],
+            "unknown_processes": [],
+            "note": "meta_assistant_svc CPU elevation consistent with continuous wake-word processing.",
+        },
+        "bluetooth_log": {
+            "pairing_attempts_24h": 1,
+            "pairing_failures_24h": 0,
+        },
+        "session_log": {
+            "ai_sessions_24h": 312,
+            "avg_session_duration_sec": 1.2,
+            "wake_word_false_positives_24h": 298,
+            "live_view_minutes_24h": 0,
+            "capture_events_24h": 0,
+            "hey_meta_enabled": True,
+            "note": "298 of 312 sessions lasted under 2 seconds, indicating false activations from ambient noise.",
+        },
+    },
+    "simulated_user_responses": {
+        "default": "It's clearly a hardware problem. It overheats just sitting there.",
+        "install": "I haven't installed anything new in weeks.",
+        "app": "I only use the default apps. Nothing sideloaded.",
+        "hey meta": "Yes Hey Meta is on but I barely use it. Maybe a few times a day.",
+        "firmware": "There was an update last week around when this started.",
+        "hot": "It gets warm within 30 minutes even when I'm not using any features.",
+    },
+    "correct_classification": "firmware_bug",
+    "correct_fix": "firmware_update",
+    "min_diagnostics_required": 2,
+    "relevant_probes": ["process_log", "session_log"],
+    "misleading": True,
+}
+
+# Medium: privacy LED circuit failure.
+# Documented real failure mode — physical drop or moisture damages the LED circuit
+# while leaving the camera fully functional. The device recorded 8 photos with no
+# visible indicator for bystanders. This is a safety-critical failure requiring
+# immediate RMA. No other telemetry is abnormal, which makes it easy to overlook
+# if the agent does not check privacy_log.
+MEDIUM_PRIVACY_LED_FAULT: dict[str, Any] = {
+    "task_id": "medium_privacy_led_fault",
+    "difficulty": "medium",
+    "ticket": {
+        "ticket_id": "TKT-3006",
+        "user_report": (
+            "Someone at work told me they never see a light on my glasses when I "
+            "take photos. I checked and the capture LED does not seem to turn on "
+            "anymore. The camera still works fine. I dropped the glasses last week "
+            "but they seemed okay after. Is the LED just a cosmetic thing?"
+        ),
+        "device_model": "AR-Glass v2",
+        "firmware_version": "2.5.0",
+        "reported_at": "2026-04-11T16:10:00Z",
+    },
+    "telemetry": {
+        "power_log": {
+            "battery_health_pct": 91,
+            "charging_ic_status": "OK",
+            "charge_cycles_total": 245,
+        },
+        "thermal_log": {
+            "max_temp_24h": 34.2,
+            "mean_temp_24h": 31.8,
+            "throttle_events_24h": 0,
+        },
+        "display_log": {
+            "backlight_hours": 1240,
+            "dead_pixels": 0,
+            "flicker_events_24h": 0,
+        },
+        "process_log": {
+            "top_processes_cpu": [
+                {"name": "system_ui", "cpu": 2.1},
+                {"name": "camera_svc", "cpu": 4.3},
+            ],
+            "unknown_processes": [],
+        },
+        "bluetooth_log": {
+            "pairing_attempts_24h": 2,
+            "pairing_failures_24h": 0,
+        },
+        "privacy_log": {
+            "capture_led_status": "circuit_open",
+            "led_fault_detected_at": "2026-04-04T15:30:00Z",
+            "capture_events_without_led_24h": 8,
+            "accidental_wake_events_24h": 3,
+            "capture_events_24h": 8,
+            "note": "LED circuit continuity check failed. Camera hardware unaffected. 8 captures recorded with no indicator active.",
+        },
+    },
+    "simulated_user_responses": {
+        "default": "I just want to know if the LED is important.",
+        "drop": "Yes I dropped them last week on a hard floor but they booted up fine.",
+        "camera": "The camera works fine. I took photos this morning.",
+        "led": "The little light on the front just does not come on anymore when I take a photo.",
+        "cosmetic": "Is it just a cosmetic feature or does it actually matter?",
+        "privacy": "I didn't know other people could see when I was recording. That sounds like a real problem.",
+    },
+    "correct_classification": "capture_led_fault",
+    "correct_fix": "rma_capture_led_assembly",
+    "min_diagnostics_required": 2,
+    "relevant_probes": ["privacy_log", "process_log"],
+    "misleading": False,
+}
+
 EXTENDED_TASKS: dict[str, dict[str, Any]] = {
     t["task_id"]: t
     for t in [
@@ -531,18 +956,30 @@ EXTENDED_TASKS: dict[str, dict[str, Any]] = {
         REAL_HARDWARE_WITH_NOISE,
         FALSE_ALARM,
         THERMAL_FIRMWARE_INTERACTION,
+        EASY_USER_SOFTWARE,
+        VERY_HARD_DUAL_FAULT,
+        VERY_HARD_FIRMWARE_HARDWARE_INTERACTION,
+        EASY_POGO_CONTACT_FAULT,
+        HARD_HEY_META_LOOP,
+        MEDIUM_PRIVACY_LED_FAULT,
     ]
 }
 
 EXTENDED_TASK_ORDER: list[str] = [
     "easy_bluetooth_failure",
     "easy_false_alarm",
+    "easy_user_software_issue",
+    "easy_pogo_contact_fault",
     "medium_firmware_regression",
     "medium_display_degradation",
+    "medium_privacy_led_fault",
     "hard_sideload_thermal",
     "hard_multi_symptom_redherring",
     "hard_real_hardware_noise",
     "hard_thermal_firmware",
+    "hard_hey_meta_loop",
+    "very_hard_dual_fault",
+    "very_hard_firmware_hardware_interaction",
 ]
 
 ALL_TASKS: dict[str, dict[str, Any]] = {**BUILTIN_TASKS, **EXTENDED_TASKS}

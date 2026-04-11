@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from server.env import ARTriageEnv, MAX_STEPS
+from server.env import ARTriageEnv, MAX_STEPS, _question_matches_keyword
 from server.models import TriageAction
 from server.tasks import CLASSIFICATIONS, FIXES, TASK_ORDER, list_diagnostics
 
@@ -231,6 +231,41 @@ class TestEnvAskUser:
         result = env.step(TriageAction(tool="ask_user", args={"question": "Q3"}))
         tool_result = result.info.get("tool_result", {})
         assert "irritated" in tool_result["response"]
+
+
+class TestAskUserSynonyms:
+    """Tests for paraphrase-aware ask_user keyword matching."""
+
+    def test_synonym_matches_keyword(self) -> None:
+        # "charger" should match the "charge" keyword
+        assert _question_matches_keyword("Did the charger work?", "charge") is True
+
+    def test_inflected_form_matches(self) -> None:
+        # "charging" should match the "charge" keyword
+        assert _question_matches_keyword("Is it charging now?", "charge") is True
+
+    def test_word_boundary_no_false_positive(self) -> None:
+        # "combat" contains "bat" but should NOT match "battery"
+        assert _question_matches_keyword("I use it in combat situations", "battery") is False
+
+    def test_unrelated_word_no_match(self) -> None:
+        assert _question_matches_keyword("What is the weather today?", "charge") is False
+
+    def test_synonym_triggers_correct_response_in_env(self) -> None:
+        # "charger" in the question should match the "charge" keyword in easy_charging_fault
+        env = ARTriageEnv()
+        env.reset_episode("easy_charging_fault")
+        result = env.step(TriageAction(tool="ask_user", args={"question": "Have you tried a different charger?"}))
+        response = result.info["tool_result"]["response"]
+        # Should get the "charge" response, not the default "I don't know"
+        assert "charger" in response.lower() or "cable" in response.lower()
+
+    def test_default_returned_when_no_match(self) -> None:
+        env = ARTriageEnv()
+        env.reset_episode("easy_charging_fault")
+        result = env.step(TriageAction(tool="ask_user", args={"question": "What color is it?"}))
+        response = result.info["tool_result"]["response"]
+        assert "don't know" in response.lower()
 
 
 class TestEnvStepBudget:
