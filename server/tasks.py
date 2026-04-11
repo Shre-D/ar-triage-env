@@ -12,12 +12,14 @@ CLASSIFICATIONS: list[str] = [
     "rogue_background_process",
     "bluetooth_pairing_failure",
     "user_software_issue",
+    "capture_led_fault",
     "unknown",
 ]
 
 FIXES: list[str] = [
     "rma_charging_module",
     "rma_display_panel",
+    "rma_capture_led_assembly",
     "firmware_rollback",
     "firmware_update",
     "kill_rogue_process",
@@ -237,4 +239,12 @@ TASK_ORDER: list[str] = [*BUILTIN_TASK_ORDER, *EXTENDED_TASK_ORDER]
 
 
 def list_diagnostics() -> list[str]:
-    return ["power_log", "thermal_log", "display_log", "process_log", "bluetooth_log"]
+    return [
+        "power_log",
+        "thermal_log",
+        "display_log",
+        "process_log",
+        "bluetooth_log",
+        "session_log",
+        "privacy_log",
+    ]

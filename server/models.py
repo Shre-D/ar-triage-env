@@ -14,17 +14,21 @@ ToolName = Literal[
     "escalate",
 ]
 
-VALID_PROBES = frozenset({"power_log", "thermal_log", "display_log", "process_log", "bluetooth_log"})
+VALID_PROBES = frozenset({
+    "power_log", "thermal_log", "display_log", "process_log",
+    "bluetooth_log", "session_log", "privacy_log",
+})
 
 VALID_CLASSIFICATIONS = frozenset({
     "charging_hardware_fault", "thermal_throttling", "display_panel_degradation",
     "firmware_bug", "rogue_background_process", "bluetooth_pairing_failure",
-    "user_software_issue", "unknown",
+    "user_software_issue", "capture_led_fault", "unknown",
 })
 
 VALID_FIXES = frozenset({
-    "rma_charging_module", "rma_display_panel", "firmware_rollback", "firmware_update",
-    "kill_rogue_process", "reset_bluetooth_stack", "user_education_uninstall_app",
+    "rma_charging_module", "rma_display_panel", "rma_capture_led_assembly",
+    "firmware_rollback", "firmware_update", "kill_rogue_process",
+    "reset_bluetooth_stack", "user_education_uninstall_app",
     "escalate_to_hardware_team", "no_action_needed",
 })
 

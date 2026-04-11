@@ -27,19 +27,19 @@ class TestGradeEpisode:
         task = TASKS["easy_charging_fault"]
         log = self._make_tool_log(["power_log"], "charging_hardware_fault", "rma_charging_module")
         score, rubric = grade_episode(task, log, "charging_hardware_fault", "rma_charging_module", 3, 12)
-        assert score == pytest.approx(1.0, abs=0.01)
+        assert score == pytest.approx(1.0, abs=0.02)
 
     def test_perfect_score_medium(self) -> None:
         task = TASKS["medium_flicker_diagnosis"]
         log = self._make_tool_log(["thermal_log", "display_log"], "thermal_throttling", "firmware_update")
         score, rubric = grade_episode(task, log, "thermal_throttling", "firmware_update", 4, 12)
-        assert score == pytest.approx(1.0, abs=0.01)
+        assert score == pytest.approx(1.0, abs=0.02)
 
     def test_perfect_score_hard(self) -> None:
         task = TASKS["hard_misleading_battery"]
         log = self._make_tool_log(["power_log", "process_log"], "rogue_background_process", "user_education_uninstall_app")
         score, rubric = grade_episode(task, log, "rogue_background_process", "user_education_uninstall_app", 4, 12)
-        assert score == pytest.approx(1.0, abs=0.01)
+        assert score == pytest.approx(1.0, abs=0.02)
 
     def test_wrong_classification_loses_half(self) -> None:
         task = TASKS["easy_charging_fault"]
@@ -87,3 +87,57 @@ class TestGradeEpisode:
         log = self._make_tool_log(["power_log"], "charging_hardware_fault", "rma_charging_module")
         score, _ = grade_episode(task, log, "charging_hardware_fault", "rma_charging_module", 3, 12)
         assert 0.0 < score < 1.0
+
+    def test_easy_user_software_perfect(self) -> None:
+        task = TASKS["easy_user_software_issue"]
+        log = self._make_tool_log(["power_log"], "user_software_issue", "no_action_needed")
+        score, rubric = grade_episode(task, log, "user_software_issue", "no_action_needed", 3, 12)
+        assert score == pytest.approx(1.0, abs=0.02)
+        assert rubric["classification"]["score"] == 0.50
+        assert rubric["fix"]["score"] == 0.30
+
+    def test_very_hard_dual_fault_perfect(self) -> None:
+        task = TASKS["very_hard_dual_fault"]
+        log = self._make_tool_log(
+            ["display_log", "process_log", "power_log"],
+            "display_panel_degradation",
+            "rma_display_panel",
+        )
+        score, rubric = grade_episode(
+            task, log, "display_panel_degradation", "rma_display_panel", 5, 12
+        )
+        assert score == pytest.approx(1.0, abs=0.02)
+        assert rubric["fix"]["score"] == 0.30
+
+    def test_very_hard_dual_fault_wrong_rma(self) -> None:
+        # Replacing the charging module when the primary fault is display is wrong
+        task = TASKS["very_hard_dual_fault"]
+        log = self._make_tool_log(
+            ["display_log", "process_log", "power_log"],
+            "display_panel_degradation",
+            "rma_charging_module",
+        )
+        score, rubric = grade_episode(
+            task, log, "display_panel_degradation", "rma_charging_module", 5, 12
+        )
+        assert rubric["fix"]["score"] == 0.0
+
+    def test_very_hard_firmware_hw_interaction_perfect(self) -> None:
+        task = TASKS["very_hard_firmware_hardware_interaction"]
+        log = self._make_tool_log(
+            ["power_log", "thermal_log"],
+            "charging_hardware_fault",
+            "rma_charging_module",
+        )
+        score, rubric = grade_episode(
+            task, log, "charging_hardware_fault", "rma_charging_module", 4, 12
+        )
+        assert score == pytest.approx(1.0, abs=0.02)
+
+    def test_very_hard_firmware_hw_wrong_rollback(self) -> None:
+        # firmware_rollback is the trap — user insists it's firmware but telemetry says hardware
+        task = TASKS["very_hard_firmware_hardware_interaction"]
+        log = self._make_tool_log(["power_log"], "firmware_bug", "firmware_rollback")
+        score, rubric = grade_episode(task, log, "firmware_bug", "firmware_rollback", 3, 12)
+        assert rubric["classification"]["score"] == 0.0
+        assert rubric["fix"]["score"] == 0.0

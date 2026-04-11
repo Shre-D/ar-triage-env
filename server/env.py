@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 from .graders import grade_episode
@@ -15,6 +16,37 @@ from .models import (
     TriageObservation,
 )
 from .tasks import CLASSIFICATIONS, FIXES, TASK_ORDER, TASKS, list_diagnostics
+
+# Synonym groups for paraphrase-aware ask_user matching.
+# Each key is the canonical term; values are surface forms that mean the same thing.
+_SYNONYMS: dict[str, list[str]] = {
+    "charge": ["charging", "charger", "charged", "cable", "plug", "power"],
+    "app": ["application", "software", "install", "installed", "program"],
+    "heat": ["hot", "overheat", "overheating", "thermal", "temperature", "warm"],
+    "battery": ["drain", "draining", "power", "life"],
+    "display": ["screen", "flicker", "flickering", "pixel", "pixels", "visual"],
+    "bluetooth": ["bt", "pair", "pairing", "connect", "connection", "wireless"],
+    "background": ["running", "process", "processes", "task", "tasks"],
+    "led": ["light", "indicator", "lamp"],
+}
+
+# Pre-build a flat map: surface_form → canonical_term (and canonical → itself)
+_SURFACE_TO_CANONICAL: dict[str, str] = {}
+for _canonical, _variants in _SYNONYMS.items():
+    _SURFACE_TO_CANONICAL[_canonical] = _canonical
+    for _v in _variants:
+        _SURFACE_TO_CANONICAL[_v] = _canonical
+
+
+def _question_matches_keyword(question: str, keyword: str) -> bool:
+    """Return True if `keyword` (or any synonym) appears as a whole word in `question`."""
+    canonical = _SURFACE_TO_CANONICAL.get(keyword, keyword)
+    candidates = [form for form, canon in _SURFACE_TO_CANONICAL.items() if canon == canonical]
+    candidates.append(keyword)  # always include the literal keyword
+    for form in candidates:
+        if re.search(r"\b" + re.escape(form) + r"\b", question, re.IGNORECASE):
+            return True
+    return False
 
 MAX_STEPS = 12
 ASK_USER_LIMIT = 2
@@ -79,7 +111,7 @@ class ARTriageEnv:
             )
 
         self._step_count += 1
-        reward = -0.02
+        reward = -0.02 * (1 + (self._step_count / MAX_STEPS) ** 2)
         info: dict[str, Any] = {}
         result_payload: Any = None
 
@@ -98,7 +130,7 @@ class ARTriageEnv:
                 responses = self._task["simulated_user_responses"]
                 chosen = responses.get("default", "I don't know.")
                 for keyword, resp in responses.items():
-                    if keyword != "default" and keyword in question:
+                    if keyword != "default" and _question_matches_keyword(question, keyword):
                         chosen = resp
                         break
                 result_payload = {"response": chosen}
