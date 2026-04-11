@@ -19,7 +19,7 @@ load_dotenv()
 
 API_BASE_URL: str = os.getenv("API_BASE_URL", "https://router.huggingface.co/v1")
 MODEL_NAME: str = os.getenv("MODEL_NAME", "Qwen/Qwen2.5-72B-Instruct")
-API_KEY: str = os.getenv("HF_TOKEN")
+API_KEY: str = os.getenv("OPENAI_API_KEY") or os.getenv("HF_TOKEN")
 ENV_BASE_URL: str = os.getenv("ENV_BASE_URL", "http://127.0.0.1:8000")
 BENCHMARK: str = "ar_triage"
 MAX_STEPS_PER_EPISODE: int = 12
@@ -32,28 +32,33 @@ MAX_TOKENS: int = 220
 DEBUG_LOGS: bool = os.getenv("INFERENCE_DEBUG", "") == "1"
 
 VALID_TOOLS: set[str] = {"run_diagnostic", "ask_user", "classify", "apply_fix", "escalate"}
-VALID_PROBES: set[str] = {"power_log", "thermal_log", "display_log", "process_log", "bluetooth_log"}
+VALID_PROBES: set[str] = {
+    "power_log", "thermal_log", "display_log", "process_log",
+    "bluetooth_log", "session_log", "privacy_log",
+}
 VALID_CLASSIFICATIONS: set[str] = {
     "charging_hardware_fault", "thermal_throttling", "display_panel_degradation",
     "firmware_bug", "rogue_background_process", "bluetooth_pairing_failure",
-    "user_software_issue", "unknown",
+    "user_software_issue", "capture_led_fault", "unknown",
 }
 VALID_FIXES: set[str] = {
-    "rma_charging_module", "rma_display_panel", "firmware_rollback", "firmware_update",
-    "kill_rogue_process", "reset_bluetooth_stack", "user_education_uninstall_app",
+    "rma_charging_module", "rma_display_panel", "rma_capture_led_assembly",
+    "firmware_rollback", "firmware_update", "kill_rogue_process",
+    "reset_bluetooth_stack", "user_education_uninstall_app",
     "escalate_to_hardware_team", "no_action_needed",
 }
 
 SYSTEM_PROMPT: str = textwrap.dedent(
     """\
-    You are a support agent for an AR glasses product.
-    Your goal is correct diagnosis with as few tool calls as possible.
+    You are a support engineer for Meta Ray-Ban Smart Glasses.
+    Your goal is the correct diagnosis with as few tool calls as possible.
     Respond with exactly one JSON tool call on one line.
     Do not write markdown or extra prose.
 
     Tools:
       {"tool": "run_diagnostic", "args": {"probe": "<probe_name>"}}
-        probes: power_log, thermal_log, display_log, process_log, bluetooth_log
+        probes: power_log, thermal_log, display_log, process_log,
+                bluetooth_log, session_log, privacy_log
 
       {"tool": "ask_user", "args": {"question": "<text>"}}
         Limited to 2 uses per episode.
@@ -61,35 +66,65 @@ SYSTEM_PROMPT: str = textwrap.dedent(
       {"tool": "classify", "args": {"label": "<classification>"}}
         Must be one of: charging_hardware_fault, thermal_throttling,
         display_panel_degradation, firmware_bug, rogue_background_process,
-        bluetooth_pairing_failure, user_software_issue, unknown
+        bluetooth_pairing_failure, user_software_issue, capture_led_fault, unknown
 
       {"tool": "apply_fix", "args": {"fix": "<fix_name>"}}
-        Must be one of: rma_charging_module, rma_display_panel,
+        Must be one of: rma_charging_module, rma_display_panel, rma_capture_led_assembly,
         firmware_rollback, firmware_update, kill_rogue_process,
         reset_bluetooth_stack, user_education_uninstall_app,
         escalate_to_hardware_team, no_action_needed
-        Any fix that starts with rma_ requests a hardware replacement.
-        Apply a fix only when the evidence is strong.
+        Any fix starting with rma_ requests a hardware replacement.
+        Only request hardware replacement when telemetry shows a hardware fault.
 
       {"tool": "escalate", "args": {}}
         Hand the case to a human engineer.
 
+    Telemetry interpretation guide:
+      charging_ic_status = FAULT_CODE_0x42 or FAULT_CODE_0x87
+        means charging_hardware_fault, use rma_charging_module
+      charging_ic_status = NO_CONTACT
+        means charging_hardware_fault from corroded pogo pins, use rma_charging_module
+      dead_pixel_cluster = true or dead_pixels >= 10
+        means display_panel_degradation, use rma_display_panel
+      privacy_log capture_led_status = circuit_open
+        means capture_led_fault, use rma_capture_led_assembly
+      battery_health_pct >= 90 and unknown_processes present
+        means rogue_background_process, use user_education_uninstall_app
+      session_log wake_word_false_positives_24h > 100 with no unknown processes
+        means firmware_bug in the wake-word detector, use firmware_update
+      throttle_events_24h >= 5 and flicker_events == flicker_events_during_throttle
+        means thermal_throttling, use firmware_update
+      watchdog_restarts_24h > 0 or firmware_watchdog in crash_log
+        means firmware_bug, use firmware_rollback
+      pairing_failures_24h equals pairing_attempts_24h and attempts > 0
+        means bluetooth_pairing_failure, use reset_bluetooth_stack
+      battery_health_pct = 100 and charge_cycles_total <= 2 and note contains setup
+        means user_software_issue from normal first-day activity, use no_action_needed
+
     Decision guide:
-      1. If the ticket mentions charging or the device will not power on, start with power_log.
-      2. If the ticket mentions display flicker, start with thermal_log, then check display_log if needed.
-      3. If the ticket mentions battery drain, start with process_log, then check power_log if needed.
-      4. If the ticket mentions bluetooth or pairing, use bluetooth_log.
-      5. If the ticket mentions freezing or brief black screens, use display_log and process_log.
+      1. Charging or device will not power on: start with power_log.
+      2. Display flicker: start with thermal_log, then display_log.
+      3. Battery drain: start with process_log, then power_log.
+         If process_log is clean, check session_log for wake-word false positives.
+      4. Bluetooth or pairing problem: use bluetooth_log.
+      5. Freezing or brief black screens: use display_log and process_log.
+      6. Capture LED not lighting up: use privacy_log.
+      7. Excessive heat with no rogue app: check session_log.
 
     Rules:
-      1. The user may be wrong about the cause. Trust telemetry over confidence.
+      1. The user is often wrong about the cause. Trust telemetry over their narrative.
       2. Classify before applying a fix.
-      3. Do not request hardware replacement unless telemetry shows a real hardware fault.
-      4. If the evidence stays weak, escalate.
+      3. Never request hardware replacement without a clear hardware signal in telemetry.
+      4. If evidence stays weak after 4 probes, escalate.
 
     Output format:
       {"tool":"run_diagnostic","args":{"probe":"power_log"}}"""
 ).strip()
+
+HARD_DIFFICULTY_HINT: str = (
+    "This is a challenging case. The user's self-diagnosis is likely incorrect. "
+    "Check process_log and session_log early before accepting any hardware fault claim."
+)
 
 def log_start(task: str, env: str, model: str) -> None:
     print(f"[START] task={task} env={env} model={model}", flush=True)
@@ -200,20 +235,31 @@ def validate_action(action: dict[str, Any]) -> dict[str, Any]:
     return {"tool": tool, "args": args}
 
 
+def _urgency_hint(steps_remaining: int) -> str:
+    if steps_remaining <= 4:
+        return "You must classify and apply a fix now. Do not run more diagnostics."
+    if steps_remaining <= 8:
+        return "Start converging. Run at most one more diagnostic if genuinely needed."
+    return ""
+
+
 def build_user_prompt(step: int, observation: dict[str, Any], last_info: dict[str, Any] | None) -> str:
-    """Build the user prompt from the current observation."""
     ticket = observation["ticket"]
     tool_log: list[dict[str, Any]] = observation.get("tool_log", [])
+    steps_remaining: int = observation.get("steps_remaining", 0)
     log_block = "\n".join(
         f"  step {e['step']}: {e['tool']}({json.dumps(e['args'])}) -> "
         f"{json.dumps(e['result'])[:300]}"
         for e in tool_log[-6:]
     ) or "  (none yet)"
 
+    urgency = _urgency_hint(steps_remaining)
+    urgency_line = f"\n{urgency}" if urgency else ""
+
     return textwrap.dedent(
         f"""\
         Step: {step}
-        Steps remaining: {observation.get('steps_remaining')}
+        Steps remaining: {steps_remaining}{urgency_line}
 
         TICKET {ticket['ticket_id']} ({ticket['device_model']}, fw {ticket['firmware_version']}):
         {ticket['user_report']}
@@ -242,9 +288,11 @@ def observed_probe_data(observation: dict[str, Any]) -> dict[str, dict[str, Any]
 
 def required_probe_plan(observation: dict[str, Any]) -> list[str]:
     report = observation["ticket"]["user_report"].lower()
+    if "led" in report or "light" in report or "indicator" in report or "recording" in report:
+        return ["privacy_log", "process_log"]
     if "pair" in report or "bluetooth" in report or "connect" in report:
         return ["bluetooth_log"]
-    if "dead pixel" in report or "dead pixels" in report or "pixel" in report:
+    if "dead pixel" in report or "pixel" in report:
         return ["display_log"]
     if "freeze" in report or "black briefly" in report or "screen goes black" in report:
         return ["display_log", "process_log"]
@@ -253,7 +301,7 @@ def required_probe_plan(observation: dict[str, Any]) -> list[str]:
     if "battery" in report or "drain" in report or "dying at 40%" in report:
         return ["process_log", "power_log"]
     if "overheat" in report or "hot" in report or "thermal" in report:
-        return ["thermal_log", "process_log"]
+        return ["thermal_log", "process_log", "session_log"]
     return ["power_log"]
 
 
@@ -264,6 +312,11 @@ def derive_resolution(observation: dict[str, Any]) -> tuple[str, str] | None:
     display_log = probes.get("display_log", {})
     process_log = probes.get("process_log", {})
     bluetooth_log = probes.get("bluetooth_log", {})
+    session_log = probes.get("session_log", {})
+    privacy_log = probes.get("privacy_log", {})
+
+    if privacy_log.get("capture_led_status") == "circuit_open":
+        return ("capture_led_fault", "rma_capture_led_assembly")
 
     if bluetooth_log.get("pairing_attempts_24h", 0) > 0 and bluetooth_log.get("pairing_failures_24h", 0) == bluetooth_log.get("pairing_attempts_24h"):
         return ("bluetooth_pairing_failure", "reset_bluetooth_stack")
@@ -274,18 +327,24 @@ def derive_resolution(observation: dict[str, Any]) -> tuple[str, str] | None:
     if process_log.get("watchdog_restarts_24h", 0) > 0 or "firmware_watchdog" in str(process_log.get("crash_log", "")):
         return ("firmware_bug", "firmware_rollback")
 
-    if power_log.get("charging_ic_status") == "FAULT_CODE_0x42":
+    ic_status = power_log.get("charging_ic_status", "")
+    if ic_status in ("FAULT_CODE_0x42", "FAULT_CODE_0x87"):
         return ("charging_hardware_fault", "rma_charging_module")
 
-    if power_log.get("charging_ic_status") == "FAULT_CODE_0x87":
+    if ic_status == "NO_CONTACT":
         return ("charging_hardware_fault", "rma_charging_module")
 
     if (
         power_log.get("battery_health_pct") == 100
         and power_log.get("charge_cycles_total", 0) <= 2
-        and "initial setup" in str(power_log.get("note", "")).lower()
+        and "setup" in str(power_log.get("note", "")).lower()
     ):
         return ("user_software_issue", "no_action_needed")
+
+    if session_log.get("wake_word_false_positives_24h", 0) > 100:
+        unknown_procs = process_log.get("unknown_processes", [])
+        if not unknown_procs:
+            return ("firmware_bug", "firmware_update")
 
     if thermal_log and display_log:
         throttle_events = thermal_log.get("throttle_events_24h", 0)
@@ -424,13 +483,18 @@ def run_episode(client: OpenAI, task_id: str) -> dict[str, Any]:
 
     log_start(task=task_id, env=BENCHMARK, model=MODEL_NAME)
 
+    difficulty = reset_result.get("info", {}).get("difficulty", "")
+    system_content = SYSTEM_PROMPT
+    if difficulty in ("hard", "very_hard"):
+        system_content = SYSTEM_PROMPT + "\n\n" + HARD_DIFFICULTY_HINT
+
     rewards: list[float] = []
     steps_taken: int = 0
     done: bool = False
     last_info: dict[str, Any] | None = None
     final_score: float = 0.0
     success: bool = False
-    messages: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    messages: list[dict[str, str]] = [{"role": "system", "content": system_content}]
 
     try:
         for step in range(1, MAX_STEPS_PER_EPISODE + 1):
